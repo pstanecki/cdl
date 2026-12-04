@@ -17,6 +17,7 @@ module systolic_integration #(
 );
     logic[ARRAY_LATENCY-1:0] valid_pipe;
     //ahb_subordinate
+    logic inference_done;
     logic start_inference, load_weights, clear_errors;
     logic [63:0] bias;
     logic [2:0]  activation_mode;
@@ -52,9 +53,9 @@ module systolic_integration #(
   
     ahb_subordinate_acc u_ahb (
         
-        .hburst (3'b000),            // bursts are bonus only
+        .hburst (3'b000),
         
-        .inference_done(run_done),          // one-cycle pulses, not sticky bits
+        .inference_done(inference_done), 
         .weights_done(load_done),
         .buffer_occupancy_error (error_flags_to_ahb[0]),
         .overrun_error(error_flags_to_ahb[1]),
@@ -68,11 +69,11 @@ module systolic_integration #(
         .bias, .activation_mode,
         .write_weights, .write_inputs, .read_outputs, .write_data,
         .transfer_done, .transfer_failed, .read_data,
-       .clear_errors                                // NEW output port, see notes
+       .clear_errors 
     );
 
     // error flags timing issue preventio
-    assign error_flags_to_ahb = error_flags & ~{16{clear_errors}};
+    assign error_flags_to_ahb = error_flags ;
   //  sram64 sram (
   //   .clk, .n_rst,
   //   .request_valid(req_valid), .request_write(req_write),
@@ -98,7 +99,7 @@ module systolic_integration #(
         .input_rearm, .input_prime, .array_input_valid, .input_pop,
         .result_gate, .result_accept, .run_done,
         .array_data, .array_bias, .array_mode,
-        .inference_done(run_done),
+        .inference_done(inference_done),
         .weights_loaded (),
         .error_flags,
         .weight_last(),
@@ -159,11 +160,9 @@ module systolic_integration #(
     always_ff @(posedge clk, negedge n_rst) begin
         if (!n_rst)
             wr_accepted <= 1'b0;
-        else if (wr_accepted)
-            wr_accepted <= 1'b0;
-        else if ((host_weight_valid && host_weight_ready) ||
-                 (host_input_valid  && host_input_ready))
-            wr_accepted <= 1'b1;
+        else begin
+            wr_accepted <= host_weight_valid&&host_weight_ready || host_input_valid && host_input_ready ;
+        end
     end
 
 
@@ -174,7 +173,7 @@ module systolic_integration #(
         if (!n_rst)
             valid_pipe <= '0;
         else
-            valid_pipe <= {valid_pipe[ARRAY_LATENCY-1:0], array_input_valid};
+            valid_pipe <= {valid_pipe[ARRAY_LATENCY-2:0], array_input_valid};
     end
     assign array_out_valid = valid_pipe[ARRAY_LATENCY-1];
 

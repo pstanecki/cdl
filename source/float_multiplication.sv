@@ -76,7 +76,7 @@ output logic[15:0] out
             end else begin
                 fout.mantissa = prod[19:10];
             end
-            fout.exponent = exp_sum[4:0];  // plus overflow/underflow checks
+            fout.exponent = exp_sum[4:0];  
             fout.sign_bit = f1.sign_bit ^ f2.sign_bit;
 
 

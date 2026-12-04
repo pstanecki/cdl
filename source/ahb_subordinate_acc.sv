@@ -75,62 +75,108 @@ module ahb_subordinate_acc (
             default: addr_error = 1'b1;
         endcase
     end
+// request side: independent of transfer_done / transfer_failed
+always_comb begin
+    memory_transfer = (haddr_reg == 10'h000) || (haddr_reg == 10'h008) ||
+                      (haddr_reg == 10'h018);
+    engine_busy     = busy || (|control);
+    command_request = write_en && (haddr_reg == 10'h022) && (|hwdata[17:16]);
+    busy_error      = transfer_valid && !addr_error_reg && !error_second &&
+                      !read_buffered && engine_busy &&
+                      (memory_transfer || command_request);
+    local_error     = addr_error_reg || busy_error;
+    memory_access   = transfer_valid && memory_transfer && !local_error &&
+                      !error_second && !read_buffered;
+    capture_write      = memory_access && write_en && !write_buffered;
+    controller_request = memory_access && (!write_en || write_buffered);
+    write_weights = controller_request && write_en  && (haddr_reg == 10'h000);
+    write_inputs  = controller_request && write_en  && (haddr_reg == 10'h008);
+    read_outputs  = controller_request && !write_en && (haddr_reg == 10'h018);
+    write_data    = (haddr_reg == 10'h000) ? weight_reg : input_reg;
+end
 
-    // transfer control logic
-    always_comb begin
-        memory_transfer = (haddr_reg == 10'h000) ||
-                          (haddr_reg == 10'h008) ||
-                          (haddr_reg == 10'h018);
-        engine_busy = busy || (|control);
-        command_request = write_en && (haddr_reg == 10'h022) &&
-                          (|hwdata[17:16]);
-        busy_error = transfer_valid && !addr_error_reg &&
-                     !error_second && !read_buffered && engine_busy &&
-                     (memory_transfer || command_request);
-        local_error = addr_error_reg || busy_error;
-        memory_access = transfer_valid && memory_transfer &&
-                        !local_error && !error_second && !read_buffered;
-        capture_write = memory_access && write_en && !write_buffered;
-        controller_request = memory_access && (!write_en || write_buffered);
-        write_weights = controller_request && write_en &&
-                        (haddr_reg == 10'h000);
-        write_inputs = controller_request && write_en &&
-                       (haddr_reg == 10'h008);
-        read_outputs = controller_request && !write_en &&
-                       (haddr_reg == 10'h018);
-        write_data = (haddr_reg == 10'h000) ? weight_reg : input_reg;
+// response side: reads transfer_done / transfer_failed
+always_comb begin
+    hready = 1'b1;
+    hresp  = 1'b0;
+    transfer_error = local_error ||
+                     (controller_request && transfer_done && transfer_failed);
 
-        hready = 1'b1;
-        hresp = 1'b0;
-        transfer_error = local_error ||
-                         (controller_request && transfer_done && transfer_failed);
-
-        if (transfer_valid) begin
-            if (error_second) begin
-                hresp = 1'b1;
-            end else if (transfer_error) begin
-                hready = 1'b0;
-                hresp = 1'b1;
-            end else if (memory_transfer) begin
-                if (write_en)
-                    hready = write_buffered && transfer_done;
-                else
-                    hready = read_buffered;
-            end
+    if (transfer_valid) begin
+        if (error_second)            hresp = 1'b1;
+        else if (transfer_error) begin hready = 1'b0; hresp = 1'b1; end
+        else if (memory_transfer) begin
+            if (write_en) hready = write_buffered && transfer_done;
+            else          hready = read_buffered;
         end
-
-        accept_transfer = hready && hsel && htrans[1];
-        transfer_complete = transfer_valid && hready && !hresp;
-        read_en = accept_transfer && !hwrite && !addr_error;
-
-        buffer_read_complete = controller_request && !write_en &&
-                               transfer_done && !transfer_failed;
-        next_read_buffered = read_buffered;
-        if (hready)
-            next_read_buffered = 1'b0;
-        else if (buffer_read_complete)
-            next_read_buffered = 1'b1;
     end
+
+    accept_transfer   = hready && hsel && htrans[1];
+    transfer_complete = transfer_valid && hready && !hresp;
+    read_en           = accept_transfer && !hwrite && !addr_error;
+
+    buffer_read_complete = controller_request && !write_en &&
+                           transfer_done && !transfer_failed;
+    next_read_buffered = read_buffered;
+    if (hready)                    next_read_buffered = 1'b0;
+    else if (buffer_read_complete) next_read_buffered = 1'b1;
+end
+
+    // // transfer control logic
+    // always_comb begin
+    //     memory_transfer = (haddr_reg == 10'h000) ||
+    //                       (haddr_reg == 10'h008) ||
+    //                       (haddr_reg == 10'h018);
+    //     engine_busy = busy || (|control);
+    //     command_request = write_en && (haddr_reg == 10'h022) &&
+    //                       (|hwdata[17:16]);
+    //     busy_error = transfer_valid && !addr_error_reg &&
+    //                  !error_second && !read_buffered && engine_busy &&
+    //                  (memory_transfer || command_request);
+    //     local_error = addr_error_reg || busy_error;
+    //     memory_access = transfer_valid && memory_transfer &&
+    //                     !local_error && !error_second && !read_buffered;
+    //     capture_write = memory_access && write_en && !write_buffered;
+    //     controller_request = memory_access && (!write_en || write_buffered);
+    //     write_weights = controller_request && write_en &&
+    //                     (haddr_reg == 10'h000);
+    //     write_inputs = controller_request && write_en &&
+    //                    (haddr_reg == 10'h008);
+    //     read_outputs = controller_request && !write_en &&
+    //                    (haddr_reg == 10'h018);
+    //     write_data = (haddr_reg == 10'h000) ? weight_reg : input_reg;
+
+    //     hready = 1'b1;
+    //     hresp = 1'b0;
+    //     transfer_error = local_error ||
+    //                      (controller_request && transfer_done && transfer_failed);
+
+    //     if (transfer_valid) begin
+    //         if (error_second) begin
+    //             hresp = 1'b1;
+    //         end else if (transfer_error) begin
+    //             hready = 1'b0;
+    //             hresp = 1'b1;
+    //         end else if (memory_transfer) begin
+    //             if (write_en)
+    //                 hready = write_buffered && transfer_done;
+    //             else
+    //                 hready = read_buffered;
+    //         end
+    //     end
+
+    //     accept_transfer = hready && hsel && htrans[1];
+    //     transfer_complete = transfer_valid && hready && !hresp;
+    //     read_en = accept_transfer && !hwrite && !addr_error;
+
+    //     buffer_read_complete = controller_request && !write_en &&
+    //                            transfer_done && !transfer_failed;
+    //     next_read_buffered = read_buffered;
+    //     if (hready)
+    //         next_read_buffered = 1'b0;
+    //     else if (buffer_read_complete)
+    //         next_read_buffered = 1'b1;
+    // end
 
     // write control logic
     always_comb begin
